@@ -1,0 +1,37 @@
+name: Rilis APK
+
+# Berjalan saat file APK baru diunggah ke folder apk/.
+# Memeriksa checksum terhadap apk/rilis.json, lalu membuat GitHub Release resmi.
+on:
+  push:
+    branches: [main]
+    paths: ['apk/JadwalSholat.apk', 'apk/rilis.json']
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  rilis:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Periksa checksum
+        run: |
+          set -e
+          WANT=$(jq -r .apk_sha256 apk/rilis.json)
+          GOT=$(sha256sum apk/JadwalSholat.apk | cut -d' ' -f1)
+          echo "rilis.json: $WANT"; echo "file APK  : $GOT"
+          [ "$WANT" = "$GOT" ] || { echo "Checksum tidak cocok, rilis dibatalkan."; exit 1; }
+          (cd apk && sha256sum JadwalSholat.apk > SHA256SUMS.txt)
+      - name: Buat GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          V=$(jq -r .versi apk/rilis.json)
+          CERT=$(jq -r .sertifikat_sha256 apk/rilis.json)
+          SHA=$(jq -r .apk_sha256 apk/rilis.json)
+          if gh release view "v$V" >/dev/null 2>&1; then echo "Rilis v$V sudah ada"; exit 0; fi
+          printf 'Aplikasi Jadwal Sholat v%s\n\nSHA-256 file APK:\n`%s`\n\nSidik jari sertifikat tanda tangan (SHA-256):\n`%s`\n\nCocokkan sidik jari ini dengan menu "Tentang aplikasi & keamanan" di dalam aplikasi.\n' "$V" "$SHA" "$CERT" > notes.md
+          gh release create "v$V" apk/JadwalSholat.apk apk/SHA256SUMS.txt --title "Jadwal Sholat v$V" --notes-file notes.md --latest
