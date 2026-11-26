@@ -1,0 +1,7 @@
+# Kunci tanda tangan & kata sandi TIDAK BOLEH masuk repo publik
+*.jks
+*.keystore
+*.p12
+kata_sandi*
+*.pem
+.env

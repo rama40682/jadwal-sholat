@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://api.myquran.com https://nominatim.openstreetmap.org; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Jadwal Sholat</title>
+<meta name="description" content="Jadwal sholat resmi Kementerian Agama RI per kabupaten/kota, diperbarui setiap hari, dengan penunjuk arah kiblat.">
+<meta name="theme-color" content="#F4F6F9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0B1220" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/app.js" defer></script>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <symbol id="ic-subuh" viewBox="0 0 24 24"><path d="M3 18h18M7.5 18a4.5 4.5 0 0 1 9 0"/><path class="fill" d="M12 3.5l1 3 3 1-3 1-1 3-1-3-3-1 3-1z"/></symbol>
+  <symbol id="ic-terbit" viewBox="0 0 24 24"><path d="M2.5 18.5h19M6.5 18.5a5.5 5.5 0 0 1 11 0M12 4.5V8M4.6 9.6l2 2M19.4 9.6l-2 2M9.5 6.5L12 4l2.5 2.5"/></symbol>
+  <symbol id="ic-dzuhur" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></symbol>
+  <symbol id="ic-ashar" viewBox="0 0 24 24"><circle cx="8" cy="8.5" r="3"/><path d="M8 2.5v1M2.5 8.5h1M4.1 4.6l.7.7M11.9 4.6l-.7.7M8.5 20h9a3.5 3.5 0 0 0 0-7 5 5 0 0 0-8.1 1.6A2.75 2.75 0 0 0 8.5 20z"/></symbol>
+  <symbol id="ic-maghrib" viewBox="0 0 24 24"><path d="M2.5 17h19M7 17a5 5 0 0 1 10 0M12 3.5v6M9.5 7L12 9.5 14.5 7M6 20.5h12"/></symbol>
+  <symbol id="ic-isya" viewBox="0 0 24 24"><path d="M19.5 14.5A7.5 7.5 0 1 1 9.5 4.5a6 6 0 0 0 10 10z"/><path class="fill" d="M17 3.5l.6 1.9 1.9.6-1.9.6-.6 1.9-.6-1.9-1.9-.6 1.9-.6z"/></symbol>
+  <symbol id="ic-pin" viewBox="0 0 24 24"><path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></symbol>
+  <symbol id="ic-shield" viewBox="0 0 24 24"><path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.3-7.5 9.5-4.3-1.2-7.5-4.9-7.5-9.5V6z"/><path d="M8.8 12.2l2.2 2.2 4.3-4.5"/></symbol>
+  <symbol id="ic-download" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14"/></symbol>
+</svg>
+
+<div class="wrap">
+  <header class="top">
+    <div>
+      <div class="date" id="date"></div>
+      <h1>Jadwal Sholat</h1>
+    </div>
+    <a class="btn primary" href="#unduh"><svg class="ic"><use href="#ic-download"/></svg>Aplikasi Android</a>
+  </header>
+
+  <div class="layout">
+    <section class="card" aria-label="Waktu sholat hari ini">
+      <div class="left">
+        <div class="chips"><span class="chip">Sekarang</span><span class="cur-name" id="curName">–</span></div>
+        <div class="big" id="curTime">--.--</div>
+        <div class="place"><svg class="ic sm"><use href="#ic-pin"/></svg><span id="place">Pilih lokasi</span></div>
+        <div class="grow"></div>
+        <div class="next" id="next"></div>
+        <a class="btn ghost" href="#kiblat">Arah Kiblat <span aria-hidden="true">→</span></a>
+      </div>
+      <div class="rows" id="rows"></div>
+    </section>
+
+    <div class="side">
+      <section class="panel info" aria-label="Waktu tambahan">
+        <div><div class="label">Imsak</div><div class="val" id="imsak">--.--</div></div>
+        <div><div class="label">Dhuha</div><div class="val" id="dhuha">--.--</div></div>
+      </section>
+      <section class="panel" aria-label="Lokasi">
+        <h2>Lokasi</h2>
+        <div class="pick"><label for="prov">Provinsi</label><select id="prov"></select></div>
+        <div class="pick"><label for="kab">Kabupaten/Kota</label><select id="kab"></select></div>
+        <button class="btn" id="gps" type="button"><svg class="ic"><use href="#ic-pin"/></svg>Gunakan lokasi saya</button>
+        <div class="status" id="status" role="status"></div>
+        <div class="source" id="source"></div>
+      </section>
+    </div>
+  </div>
+
+  <section class="panel" id="kiblat" aria-label="Arah kiblat">
+    <h2>Arah Kiblat</h2>
+    <div class="qibla">
+      <canvas id="compass" width="320" height="320" aria-label="Kompas kiblat"></canvas>
+      <div class="qtext">
+        <div class="deg" id="qdeg">–</div>
+        <div class="muted" id="qinfo">Ketuk "Gunakan lokasi saya" untuk menghitung arah kiblat dari posisi Anda.</div>
+        <button class="btn" id="compassBtn" type="button">Aktifkan kompas</button>
+        <div class="qstatus" id="qstatus"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" aria-label="Jadwal sebulan">
+    <h2 id="monthTitle">Jadwal bulan ini</h2>
+    <div class="scroll"><table id="month"></table></div>
+  </section>
+
+  <section class="panel" id="unduh" aria-label="Unduh aplikasi Android">
+    <h2><svg class="ic"><use href="#ic-shield"/></svg>Aplikasi Android resmi</h2>
+    <p class="muted">Aplikasi menampilkan data yang sama dengan website ini, dilengkapi kompas kiblat dan widget layar utama. Unduh <strong>hanya</strong> dari tombol di bawah. Tombol ini mengarah ke halaman rilis GitHub resmi.</p>
+    <a class="btn primary" id="apkLink" href="https://github.com/reborn08/jadwal-sholat/releases/latest" rel="noopener"><svg class="ic"><use href="#ic-download"/></svg>Unduh APK <span id="apkVer"></span></a>
+    <dl class="verify">
+      <dt>Sidik jari tanda tangan (SHA-256)</dt><dd class="mono" id="certFp">–</dd>
+      <dt>Checksum file APK (SHA-256)</dt><dd class="mono" id="apkSha">–</dd>
+    </dl>
+    <details>
+      <summary>Cara memastikan aplikasi asli</summary>
+      <ol>
+        <li>Setelah dipasang, buka aplikasi lalu ketuk <em>Tentang aplikasi &amp; keamanan</em>. Sidik jari yang tampil harus sama dengan sidik jari di atas, dan muncul tanda ✓.</li>
+        <li>Android menolak memasang APK palsu di atas aplikasi asli karena tanda tangannya berbeda. Jika muncul pesan "aplikasi tidak terpasang" atau "konflik paket" saat memperbarui, jangan paksa. Hapus file itu dan unduh ulang dari halaman ini.</li>
+        <li>Jangan pasang APK Jadwal Sholat yang dikirim lewat WhatsApp, grup, atau situs lain tanpa memeriksa sidik jarinya.</li>
+      </ol>
+    </details>
+  </section>
+
+  <footer>Data jadwal: Bimas Islam Kementerian Agama RI (bimasislam.kemenag.go.id), diperbarui otomatis setiap hari. Jadwal berlaku per kabupaten/kota. Website ini tidak memakai cookie, iklan, atau pelacak.</footer>
+</div>
+</body>
+</html>
