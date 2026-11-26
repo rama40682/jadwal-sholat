@@ -7,6 +7,8 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 
 const BASE = process.env.KEMENAG_BASE || 'https://bimasislam.kemenag.go.id/';
+// Cadangan: api.myquran.com v2 menyalin jadwal Bimas Islam Kemenag per kab/kota.
+const MQ = process.env.MYQURAN_BASE || 'https://api.myquran.com/v2/sholat/';
 const OUT = path.resolve(process.argv[2] || 'data');
 const DELAY = Number(process.env.DELAY_MS || 250);
 const ONLY = process.env.ONLY ? process.env.ONLY.toUpperCase() : null; // uji: batasi satu provinsi
@@ -17,7 +19,7 @@ const jar = new Map();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function request(method, url, form) {
-  const headers = { 'User-Agent': UA, 'Accept-Language': 'id-ID,id;q=0.9' };
+  const headers = { 'User-Agent': UA, 'Accept-Language': 'id-ID,id;q=0.9', Accept: form ? 'application/json, text/javascript, */*; q=0.01' : 'text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8' };
   if (jar.size) headers.Cookie = [...jar].map(([k, v]) => `${k}=${v}`).join('; ');
   let body;
   if (form) {
@@ -84,16 +86,34 @@ export function parseMonth(body, y, mo) {
 
 function wibNow() { return new Date(Date.now() + 7 * 3600e3); }
 
-async function main() {
+function monthsAndKeep() {
   const now = wibNow();
   const months = [[now.getUTCFullYear(), now.getUTCMonth() + 1]];
   const nx = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
   months.push([nx.getUTCFullYear(), nx.getUTCMonth() + 1]);
   const keepFrom = new Date(now.getTime() - 3 * 86400e3).toISOString().slice(0, 10);
+  return { months, keepFrom };
+}
 
+async function loadOld(file, keepFrom) {
+  let old = { days: {} };
+  if (existsSync(file)) { try { old = JSON.parse(await readFile(file, 'utf8')); } catch {} }
+  const days = {};
+  for (const [d, t] of Object.entries(old.days || {})) if (d >= keepFrom) days[d] = t;
+  return days;
+}
+
+async function fromKemenag() {
+  const { months, keepFrom } = monthsAndKeep();
   const html = await request('GET', BASE + 'jadwalshalat');
   const sel = html.match(/<select[^>]*id=["']search_prov["'][^>]*>([\s\S]*?)<\/select>/i);
-  if (!sel) throw new Error('daftar provinsi tidak ditemukan (situs Kemenag berubah?)');
+  if (!sel) {
+    const title = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || '-';
+    const text = html.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300);
+    console.log(`Diagnosa Kemenag: panjang halaman ${html.length} karakter, judul "${title.trim().slice(0, 100)}"`);
+    console.log(`Cuplikan: ${text}`);
+    throw new Error('daftar provinsi tidak ditemukan di situs Kemenag');
+  }
   let provs = options(sel[1]).filter((p) => p.text.toUpperCase() !== 'PUSAT');
   if (ONLY) provs = provs.filter((p) => p.text.toUpperCase().includes(ONLY));
   console.log(`${provs.length} provinsi`);
@@ -113,10 +133,7 @@ async function main() {
       used.add(s);
       kota.push({ prov: p.text, kab: k.text, slug: s });
       const file = path.join(OUT, 'jadwal', s + '.json');
-      let old = { days: {} };
-      if (existsSync(file)) { try { old = JSON.parse(await readFile(file, 'utf8')); } catch {} }
-      const days = {};
-      for (const [d, t] of Object.entries(old.days || {})) if (d >= keepFrom) days[d] = t;
+      const days = await loadOld(file, keepFrom);
       let got = 0;
       for (const [y, mo] of months) {
         try {
@@ -134,10 +151,72 @@ async function main() {
     }
     console.log(`✓ ${p.text}: ${kabs.length} kab/kota`);
   }
-  if (!kota.length) throw new Error('tidak ada kab/kota yang terbaca');
+  if (!kota.length || ok === 0) throw new Error('tidak ada kab/kota yang terbaca dari Kemenag');
   await writeFile(path.join(OUT, 'kota.json'), JSON.stringify({ updated: new Date().toISOString(), source: 'bimasislam.kemenag.go.id', kota }, null, 0) + '\n');
-  console.log(`Selesai: ${ok} kab/kota diperbarui, ${fail} gagal.`);
-  if (ok === 0) process.exit(1);
+  console.log(`Selesai (Kemenag langsung): ${ok} kab/kota diperbarui, ${fail} gagal.`);
+}
+
+// Format api.myquran.com v2: data.jadwal = [{date:'2026-11-01', imsak:'04:01', ...}], data.lokasi, data.daerah
+export function parseMyQuran(body) {
+  const o = JSON.parse(body);
+  if (o.status !== true && o.status !== 1 && o.status !== 'true') throw new Error('status ' + o.status);
+  const d = o.data || {};
+  const list = Array.isArray(d.jadwal) ? d.jadwal : d.jadwal ? [d.jadwal] : [];
+  const days = {};
+  for (const r of list) {
+    const m = String(r.date || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    const t = KEYS.map((x) => hm(r[x]));
+    if (m && t.every(Boolean)) days[m[0]] = t;
+  }
+  if (!Object.keys(days).length) throw new Error('jadwal kosong');
+  return { days, prov: cleanName(String(d.daerah || '')), kab: cleanName(String(d.lokasi || '')) };
+}
+
+async function fromMyQuran() {
+  const { months, keepFrom } = monthsAndKeep();
+  const all = JSON.parse(await request('GET', MQ + 'kota/semua'));
+  let cities = (Array.isArray(all.data) ? all.data : []).map((c) => ({ id: String(c.id || ''), lokasi: cleanName(String(c.lokasi || '')) }))
+    .filter((c) => /^[0-9a-f]{1,40}$/i.test(c.id) && c.lokasi);
+  if (!cities.length) throw new Error('daftar kota myquran kosong');
+  console.log(`${cities.length} kab/kota (myquran)`);
+  await mkdir(path.join(OUT, 'jadwal'), { recursive: true });
+  const kota = [], used = new Set();
+  let ok = 0, fail = 0;
+  for (const c of cities) {
+    let prov = '', kab = c.lokasi, got = 0, fresh = {};
+    for (const [y, mo] of months) {
+      try {
+        const r = parseMyQuran(await request('GET', `${MQ}jadwal/${c.id}/${y}/${pad(mo)}`));
+        Object.assign(fresh, r.days); prov = prov || r.prov; kab = r.kab || kab; got++;
+      } catch (e) { console.warn(`! ${c.lokasi} ${y}-${mo}: ${e.message}`); }
+      await sleep(DELAY);
+    }
+    if (ONLY && !prov.toUpperCase().includes(ONLY)) continue;
+    if (!got) { fail++; continue; }
+    let s = slug(kab).slice(0, 70);
+    if (used.has(s)) s = s + '-' + slug(prov || c.id);
+    used.add(s);
+    kota.push({ prov, kab, slug: s });
+    const file = path.join(OUT, 'jadwal', s + '.json');
+    const days = Object.assign(await loadOld(file, keepFrom), fresh);
+    const sorted = Object.fromEntries(Object.entries(days).sort(([a], [b]) => a.localeCompare(b)));
+    await writeFile(file, JSON.stringify({ prov, kab, slug: s, source: 'api.myquran.com (salinan jadwal Bimas Islam Kemenag RI)',
+      updated: new Date().toISOString(), keys: KEYS, days: sorted }) + '\n');
+    ok++;
+    if (ok % 50 === 0) console.log(`  ${ok} kab/kota...`);
+  }
+  if (ok === 0) throw new Error('tidak ada kab/kota yang terbaca dari myquran');
+  kota.sort((a, b) => (a.prov + a.kab).localeCompare(b.prov + b.kab));
+  await writeFile(path.join(OUT, 'kota.json'), JSON.stringify({ updated: new Date().toISOString(), source: 'api.myquran.com (salinan jadwal Bimas Islam Kemenag RI)', kota }, null, 0) + '\n');
+  console.log(`Selesai (cadangan myquran): ${ok} kab/kota diperbarui, ${fail} gagal.`);
+}
+
+async function main() {
+  if (process.env.SOURCE !== 'myquran') {
+    try { await fromKemenag(); return; }
+    catch (e) { console.warn(`Kemenag langsung gagal: ${e.message}. Beralih ke cadangan api.myquran.com ...`); }
+  }
+  await fromMyQuran();
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) main().catch((e) => { console.error('GAGAL:', e.message); process.exit(1); });
