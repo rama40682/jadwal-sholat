@@ -1,4 +1,4 @@
-"use strict";
+﻿"use strict";
 const NAMES = ["Subuh", "Terbit", "Dzuhur", "Ashar", "Maghrib", "Isya"];
 const ICONS = ["subuh", "terbit", "dzuhur", "ashar", "maghrib", "isya"];
 const SVGNS = "http://www.w3.org/2000/svg";
@@ -86,12 +86,12 @@ async function loadSchedule(sel) {
   state.sel = sel; store.set("sel", sel);
   $("place").textContent = sel.place || title(sel.kab);
   $("status").textContent = "Memuat jadwal…";
-  state.days = null; state.src = 0;
+  state.days = null; state.src = 0; state.updated = null;
   if (sel.slug) {
     try {
       if (!SLUG.test(sel.slug)) throw new Error("nama wilayah tidak valid");
       const j = await getJSON(`data/jadwal/${sel.slug}.json`);
-      state.days = cleanDays(j.days); state.src = 1; state.updated = j.updated;
+      state.days = cleanDays(j.days); state.src = /myquran/i.test(String(j.source || "")) ? 2 : 1; state.updated = j.updated;
     }
     catch (e) { state.err = "data website: " + e.message; }
   }
@@ -168,7 +168,7 @@ function render() {
   const city = state.sel ? title(state.sel.kab) : "";
   const upd = state.updated ? " · diperbarui " + new Date(state.updated).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
   $("source").textContent = today.src === 1 ? `Sumber: Bimas Islam Kemenag RI untuk ${city}${upd}`
-    : today.src === 2 ? `Sumber: data Kemenag RI via api.myquran.com untuk ${city}`
+    : today.src === 2 ? `Sumber: jadwal Kemenag RI via api.myquran.com untuk ${city}${upd}`
     : "Sumber: perhitungan di perangkat dengan parameter Kemenag (Subuh 20°, Isya 18°, ihtiyat 2 menit). Jadwal resmi belum termuat.";
 }
 function renderMonth() {
