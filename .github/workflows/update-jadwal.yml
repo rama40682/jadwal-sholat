@@ -1,0 +1,33 @@
+name: Perbarui jadwal Kemenag
+
+on:
+  schedule:
+    - cron: '0 18 * * *'   # setiap hari 01.00 WIB
+  workflow_dispatch: {}      # bisa dijalankan manual dari tab Actions
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-jadwal
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Unduh jadwal dari bimasislam.kemenag.go.id
+        run: node scripts/update-data.mjs data
+      - name: Simpan perubahan
+        run: |
+          git config user.name "jadwal-bot"
+          git config user.email "jadwal-bot@users.noreply.github.com"
+          git add data
+          if git diff --cached --quiet; then echo "Tidak ada perubahan"; exit 0; fi
+          git commit -m "Perbarui jadwal Kemenag $(date -u +%F)"
+          git push
