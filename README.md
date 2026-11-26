@@ -2,8 +2,8 @@
 
 Website jadwal sholat resmi Kemenag RI per kabupaten/kota dengan penunjuk arah kiblat. Website ini terhubung dengan aplikasi Android **Jadwal Sholat**, dan keduanya membaca data yang sama dari folder `data/`.
 
-Alamat website: https://reborn08.github.io/jadwal-sholat/
-Unduh aplikasi: https://github.com/reborn08/jadwal-sholat/releases/latest
+Alamat website: https://rama40682.github.io/jadwal-sholat/
+Unduh aplikasi: https://github.com/rama40682/jadwal-sholat/releases/latest
 
 ## Isi repo
 | Bagian | Fungsi |
