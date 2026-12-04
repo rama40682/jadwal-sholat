@@ -1,9 +1,14 @@
-﻿"use strict";
-const NAMES = ["Subuh", "Terbit", "Dzuhur", "Ashar", "Maghrib", "Isya"];
-const ICONS = ["subuh", "terbit", "dzuhur", "ashar", "maghrib", "isya"];
+"use strict";
+const NAMES = ["Subuh", "Terbit", "Dhuha", "Dzuhur", "Ashar", "Maghrib", "Isya"];
+const ICONS = ["subuh", "terbit", "dhuha", "dzuhur", "ashar", "maghrib", "isya"];
 const SVGNS = "http://www.w3.org/2000/svg";
 const SLUG = /^[a-z0-9-]{2,80}$/, HHMM = /^\d{1,2}[:.]\d{2}$/;
-const MAIN = [1, 2, 4, 5, 6, 7]; // indeks dalam [imsak, subuh, terbit, dhuha, dzuhur, ashar, maghrib, isya]
+const MAIN = [1, 2, 3, 4, 5, 6, 7]; // indeks dalam [imsak, subuh, terbit, dhuha, dzuhur, ashar, maghrib, isya]
+// Semua baris yang mungkin tampil, urut indeks data [imsak, subuh, terbit, dhuha, dzuhur, ashar, maghrib, isya]
+const ALL_NAMES = ["Imsyak", "Subuh", "Terbit", "Dhuha", "Dzuhur", "Ashar", "Maghrib", "Isya"];
+const ALL_ICONS = ["imsak", "subuh", "terbit", "dhuha", "dzuhur", "ashar", "maghrib", "isya"];
+// Website: baris Imsyak selalu tampil (di widget HP hanya saat Ramadan).
+const rowsFor = () => [0, 1, 2, 3, 4, 5, 6, 7];
 const KAABA = [21.422487, 39.826206];
 const $ = (id) => document.getElementById(id);
 const pad = (n) => String(n).padStart(2, "0");
@@ -80,11 +85,13 @@ function fillKab(prov, slug) {
   for (const k of state.kota.filter((x) => x.prov === prov)) $("kab").add(new Option(title(k.kab), k.slug));
   if (slug) $("kab").value = slug;
 }
+/** "Kecamatan" -> "Kec.", "Kabupaten" -> "Kab." */
+const shortName = (s) => String(s).replace(/\bkecamatan\b\.?\s*/gi, "Kec. ").replace(/\bkabupaten\b\.?\s*/gi, "Kab. ").trim();
 function title(s) { return String(s).toLowerCase().replace(/(^|[\s(-])\S/g, (m) => m.toUpperCase()).replace(/^Kab\. /, "Kab. "); }
 
 async function loadSchedule(sel) {
   state.sel = sel; store.set("sel", sel);
-  $("place").textContent = sel.place || title(sel.kab);
+  $("place").textContent = shortName(sel.place || title(sel.kab));
   $("status").textContent = "Memuat jadwal…";
   state.days = null; state.src = 0; state.updated = null;
   if (sel.slug) {
@@ -135,34 +142,65 @@ function dayTimes(d) {
 // ---------- tampilan ----------
 function buildRows() {
   $("rows").innerHTML = "";
-  NAMES.forEach((n, i) => {
+  ALL_NAMES.forEach((n, i) => {
     const r = document.createElement("div"); r.className = "row"; r.id = "r" + i;
     const svg = document.createElementNS(SVGNS, "svg"); svg.setAttribute("class", "ic");
-    const use = document.createElementNS(SVGNS, "use"); use.setAttribute("href", "#ic-" + ICONS[i]); svg.append(use);
+    const use = document.createElementNS(SVGNS, "use"); use.setAttribute("href", "#ic-" + ALL_ICONS[i]); svg.append(use);
     const a = document.createElement("span"); a.className = "n"; a.textContent = n;
     const b = document.createElement("b"); b.id = "t" + i; b.textContent = "--.--";
     r.append(svg, a, b); $("rows").append(r);
   });
 }
+// ---------- tanggal Hijriah ----------
+const HIJRI_MONTHS = ["Muharram", "Safar", "Rabiul Awal", "Rabiul Akhir", "Jumadil Awal", "Jumadil Akhir", "Rajab", "Sya'ban", "Ramadan", "Syawal", "Dzulqa'dah", "Dzulhijjah"];
+const hijriOffset = () => { const o = Number(store.get("hijriOffset")); return o === -1 || o === 1 ? o : 0; };
+/** Umm al-Qura + koreksi; berganti saat Maghrib (maghrib dalam menit, null = tanpa geser). */
+function hijri(now, maghrib, offset) {
+  try {
+    const d = new Date(now); d.setHours(12, 0, 0, 0);
+    if (maghrib != null && now.getHours() * 60 + now.getMinutes() >= maghrib) d.setDate(d.getDate() + 1);
+    d.setDate(d.getDate() + offset);
+    const p = {}; for (const x of new Intl.DateTimeFormat("en-u-ca-islamic-umalqura", { day: "numeric", month: "numeric", year: "numeric" }).formatToParts(d)) p[x.type] = x.value;
+    const m = Number(p.month), y = parseInt(p.year, 10);
+    return m >= 1 && m <= 12 ? `${Number(p.day)} ${HIJRI_MONTHS[m - 1]} ${y} H` : "";
+  } catch { return ""; }
+}
+function renderHijri(now, today) {
+  const mg = today ? toMin(today.t[6]) : null;
+  $("hijri").textContent = hijri(now, mg, hijriOffset());
+  const box = $("hijriAdj"); if (box.hidden) return;
+  box.innerHTML = "";
+  [["Mundur 1 hari", -1], ["Tanpa koreksi", 0], ["Maju 1 hari", 1]].forEach(([label, o]) => {
+    const b = document.createElement("button"); b.type = "button"; b.setAttribute("role", "radio");
+    b.setAttribute("aria-checked", String(o === hijriOffset()));
+    const s = document.createElement("small"); s.textContent = label;
+    b.append(s, document.createTextNode(hijri(now, mg, o)));
+    b.addEventListener("click", () => { store.set("hijriOffset", o); render(); });
+    box.append(b);
+  });
+}
+
 function render() {
   const now = new Date();
   $("date").textContent = now.toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   const today = dayTimes(now);
+  renderHijri(now, today);
   if (!today) return;
-  const main = MAIN.map((i) => toMin(today.t[i]));
+  const idx = rowsFor(now);
+  const main = idx.map((i) => toMin(today.t[i]));
   const nowM = now.getHours() * 60 + now.getMinutes();
   let cur = -1; main.forEach((m, i) => { if (m <= nowM) cur = i; });
-  let curTime;
-  if (cur < 0) { const y = new Date(now); y.setDate(y.getDate() - 1); const yt = dayTimes(y); cur = 5; curTime = yt ? toMin(yt.t[7]) : main[5]; }
+  let curTime; const before = cur < 0; // sebelum waktu pertama hari ini: masih Isya kemarin
+  if (cur < 0) { const y = new Date(now); y.setDate(y.getDate() - 1); const yt = dayTimes(y); cur = idx.length - 1; curTime = yt ? toMin(yt.t[7]) : main[cur]; }
   else curTime = main[cur];
-  let next = cur + 1, nextAt;
-  if (next <= 5) { nextAt = new Date(now); nextAt.setHours(0, main[next], 0, 0); }
-  else { next = 0; const t = new Date(now); t.setDate(t.getDate() + 1); const tt = dayTimes(t) || today; nextAt = new Date(t); nextAt.setHours(0, toMin(tt.t[1]), 0, 0); }
-  $("curName").textContent = NAMES[cur];
+  let next = before ? 0 : cur + 1, nextAt, nextName;
+  if (next < idx.length) { nextAt = new Date(now); nextAt.setHours(0, main[next], 0, 0); nextName = ALL_NAMES[idx[next]]; }
+  else { const t = new Date(now); t.setDate(t.getDate() + 1); const tt = dayTimes(t) || today; const ti = rowsFor(t)[0]; nextAt = new Date(t); nextAt.setHours(0, toMin(tt.t[ti]), 0, 0); nextName = ALL_NAMES[ti]; }
+  $("curName").textContent = ALL_NAMES[idx[cur]];
   $("curTime").textContent = fmt(curTime);
-  main.forEach((m, i) => { $("t" + i).textContent = fmt(m); $("r" + i).classList.toggle("on", i === cur); });
+  ALL_NAMES.forEach((_, a) => { const k = idx.indexOf(a); $("r" + a).hidden = k < 0; if (k >= 0) $("t" + a).textContent = fmt(main[k]); $("r" + a).classList.toggle("on", k === cur); });
   const mins = Math.max(0, Math.ceil((nextAt - now) / 60000));
-  $("next").textContent = `${NAMES[next]} ${mins >= 60 ? Math.floor(mins / 60) + " j " + (mins % 60) + " m lagi" : mins + " menit lagi"}`;
+  $("next").textContent = `${nextName} ${mins >= 60 ? Math.floor(mins / 60) + " j " + (mins % 60) + " m lagi" : mins + " menit lagi"}`;
   $("imsak").textContent = fmt(toMin(today.t[0]));
   $("dhuha").textContent = fmt(toMin(today.t[3]));
   const city = state.sel ? title(state.sel.kab) : "";
@@ -297,6 +335,7 @@ async function init() {
   $("prov").addEventListener("change", () => { fillKab($("prov").value); const k = state.kota.find((x) => x.slug === $("kab").value); if (k) loadSchedule(k); });
   $("kab").addEventListener("change", () => { const k = state.kota.find((x) => x.slug === $("kab").value); if (k) loadSchedule(k); });
   $("gps").addEventListener("click", useGPS);
+  $("hijriFix").addEventListener("click", () => { const b = $("hijriAdj"); b.hidden = !b.hidden; $("hijriFix").setAttribute("aria-expanded", String(!b.hidden)); render(); });
   $("compassBtn").addEventListener("click", startCompass);
   setInterval(render, 20000);
 }
