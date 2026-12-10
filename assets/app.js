@@ -154,6 +154,14 @@ function buildRows() {
 // ---------- tanggal Hijriah ----------
 const HIJRI_MONTHS = ["Muharram", "Safar", "Rabiul Awal", "Rabiul Akhir", "Jumadil Awal", "Jumadil Akhir", "Rajab", "Sya'ban", "Ramadan", "Syawal", "Dzulqa'dah", "Dzulhijjah"];
 const hijriOffset = () => { const o = Number(store.get("hijriOffset")); return o === -1 || o === 1 ? o : 0; };
+/** "Isya 43 detik lagi" di menit terakhir, "Isya 12 menit lagi", "Isya 1 j 54 m lagi". */
+function countdownText(name, ms) {
+  ms = Math.max(0, ms);
+  if (ms < 60000) return `${name} ${Math.ceil(ms / 1000)} detik lagi`;
+  const mins = Math.ceil(ms / 60000);
+  return `${name} ${mins >= 60 ? Math.floor(mins / 60) + " j " + (mins % 60) + " m lagi" : mins + " menit lagi"}`;
+}
+
 /** Umm al-Qura + koreksi; berganti saat Maghrib (maghrib dalam menit, null = tanpa geser). */
 function hijri(now, maghrib, offset) {
   try {
@@ -199,8 +207,8 @@ function render() {
   $("curName").textContent = ALL_NAMES[idx[cur]];
   $("curTime").textContent = fmt(curTime);
   ALL_NAMES.forEach((_, a) => { const k = idx.indexOf(a); $("r" + a).hidden = k < 0; if (k >= 0) $("t" + a).textContent = fmt(main[k]); $("r" + a).classList.toggle("on", k === cur); });
-  const mins = Math.max(0, Math.ceil((nextAt - now) / 60000));
-  $("next").textContent = `${nextName} ${mins >= 60 ? Math.floor(mins / 60) + " j " + (mins % 60) + " m lagi" : mins + " menit lagi"}`;
+  state.nextAt = nextAt; state.nextName = nextName;
+  $("next").textContent = countdownText(nextName, nextAt - now);
   $("imsak").textContent = fmt(toMin(today.t[0]));
   $("dhuha").textContent = fmt(toMin(today.t[3]));
   const city = state.sel ? title(state.sel.kab) : "";
@@ -208,6 +216,7 @@ function render() {
   $("source").textContent = today.src === 1 ? `Sumber: Bimas Islam Kemenag RI untuk ${city}${upd}`
     : today.src === 2 ? `Sumber: jadwal Kemenag RI via api.myquran.com untuk ${city}${upd}`
     : "Sumber: perhitungan di perangkat dengan parameter Kemenag (Subuh 20°, Isya 18°, ihtiyat 2 menit). Jadwal resmi belum termuat.";
+  $("bimasHint").textContent = state.sel ? `Di sana pilih ${state.sel.prov.toUpperCase()} → ${state.sel.kab.toUpperCase()}, lalu bulan ini.` : "Pilih provinsi dan kabupaten/kota Anda di sana.";
 }
 function renderMonth() {
   const now = new Date(), tb = $("month"); tb.innerHTML = "";
@@ -337,6 +346,11 @@ async function init() {
   $("gps").addEventListener("click", useGPS);
   $("hijriFix").addEventListener("click", () => { const b = $("hijriAdj"); b.hidden = !b.hidden; $("hijriFix").setAttribute("aria-expanded", String(!b.hidden)); render(); });
   $("compassBtn").addEventListener("click", startCompass);
-  setInterval(render, 20000);
+  // tiap detik: hitung mundur (berdetik di menit terakhir); tampilan lengkap tiap 20 detik
+  let tick = 0;
+  setInterval(() => {
+    if (tick++ % 20 === 0 || (state.nextAt && Date.now() >= state.nextAt)) render();
+    else if (state.nextAt) $("next").textContent = countdownText(state.nextName, state.nextAt - Date.now());
+  }, 1000);
 }
 init();
